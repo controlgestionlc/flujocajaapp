@@ -28,6 +28,7 @@ const esF=s=>/^\d{4}-\d\d-\d\d$/.test(s||'');
 /* ===== Datos: Firebase si hay configuración, si no IndexedDB ===== */
 const COL=['empresas','cuentas','docs','movs','saldos','plazos','ajustes'];
 const S=Object.fromEntries(COL.map(c=>[c,{}]));
+const RAIZ='tesoreria/app/'; // todo cuelga de aquí, para convivir con otras apps en la misma base
 let nube=null,idb=null,usuario=null,pend=0;
 const abre=()=>new Promise((ok,no)=>{const r=indexedDB.open('control-tesoreria',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 async function cargaLocal(){
@@ -39,7 +40,7 @@ function put(ops){
   const lim=o=>Object.fromEntries(Object.entries(o).filter(([,v])=>v!==undefined));
   ops=ops.map(([c,id,v])=>[c,id,v&&lim(nube?{...v,por:usuario?.email||'',ts:Date.now()}:v)]);
   for(const[c,id,v]of ops)if(v)S[c][id]={...S[c][id],...v};else delete S[c][id];
-  if(nube){for(let i=0;i<ops.length;i+=400){const b=nube.batch();for(const[c,id,v]of ops.slice(i,i+400)){const r=nube.collection(c).doc(id);v?b.set(r,v,{merge:true}):b.delete(r)}
+  if(nube){for(let i=0;i<ops.length;i+=400){const b=nube.batch();for(const[c,id,v]of ops.slice(i,i+400)){const r=nube.collection(RAIZ+c).doc(id);v?b.set(r,v,{merge:true}):b.delete(r)}
     b.commit().catch(e=>toast(e.code==='permission-denied'?'Tu usuario no tiene permiso para guardar. Revisa las reglas de Firebase.':'No se pudo guardar: '+e.message))}}
   else if(idb){const t=idb.transaction('kv','readwrite'),s=t.objectStore('kv');for(const[c,id,v]of ops)v?s.put(S[c][id],c+'/'+id):s.delete(c+'/'+id);t.onerror=t.onabort=()=>toast('No se pudo guardar en este equipo. Revisa el espacio disponible.')}
   indexa();render();
@@ -54,7 +55,7 @@ async function iniciaNube(cfg){
     offs.forEach(f=>f());offs=[];COL.forEach(c=>S[c]={});usuario=u;nube=u?db:null;indexa();
     if(!u)return login();
     marco(true);render();
-    for(const c of COL)offs.push(db.collection(c).onSnapshot(q=>{q.docChanges().forEach(x=>{if(x.type==='removed')delete S[c][x.doc.id];else S[c][x.doc.id]=x.doc.data()});remoto()},
+    for(const c of COL)offs.push(db.collection(RAIZ+c).onSnapshot(q=>{q.docChanges().forEach(x=>{if(x.type==='removed')delete S[c][x.doc.id];else S[c][x.doc.id]=x.doc.data()});remoto()},
       e=>{if(e.code==='permission-denied')avisa('Tu usuario no tiene acceso a los datos. Agrega tu correo en las reglas de Firestore.')}));
   });
 }
@@ -145,10 +146,10 @@ function listaDocs(){const H=hoy(),q=norm(P.q),dom=mas(lun(H),6);
   .sort((a,b)=>P.f==='listas'?(b.fechaPago>a.fechaPago?1:-1):(a.fechaPago<b.fechaPago?-1:a.fechaPago>b.fechaPago?1:a.razon.localeCompare(b.razon)))}
 function vPagos(){const c=P.libro==='compra';
   return`<div class="seg"><button data-a="libro" data-id="compra" aria-pressed="${c}">Por pagar</button><button data-a="libro" data-id="venta" aria-pressed="${!c}">Por cobrar</button></div>
-  <div class="row"><input id="q" type="search" placeholder="Buscar nombre, folio o RUT" value="${h(P.q)}" aria-label="Buscar" style="flex:1 1 240px;width:auto"><button class="b" data-a="manual">${c?'Agregar otro pago':'Agregar otro ingreso'}</button>${window.DEMO?'':'<button class="b" data-a="excel">Exportar a Excel</button>'}</div>
+  <div class="row"><input id="q" type="search" placeholder="Buscar nombre, folio o RUT" value="${h(P.q)}" aria-label="Buscar" style="flex:1 1 240px;width:auto"><button class="b" data-a="ir" data-id="importar">Actualizar desde Laudus</button><button class="b" data-a="manual">${c?'Agregar otro pago':'Agregar otro ingreso'}</button>${window.DEMO?'':'<button class="b" data-a="excel">Exportar a Excel</button>'}</div>
   <div class="seg">${[['todas','Pendientes'],['atrasadas','Atrasadas'],['semana','Esta semana'],['listas',c?'Pagadas':'Cobradas']].map(([k,t])=>`<button data-a="filtro" data-id="${k}" aria-pressed="${k===P.f}">${t}</button>`).join('')}</div><div id="lista">${lista()}</div>`}
 function lista(){const l=listaDocs(),H=hoy(),c=P.libro==='compra',fin=P.f==='listas';
-  if(!l.length)return`<p>${P.q?'Nada coincide con tu búsqueda.':Object.keys(S.docs).length?'No hay documentos en este filtro.':'Aún no hay documentos. <button class="lk" data-a="ir" data-id="importar">Importar un libro</button>'}</p>`;
+  if(!l.length)return`<p>${P.q?'Nada coincide con tu búsqueda.':Object.keys(S.docs).length?'No hay documentos en este filtro.':'Aún no hay documentos. <button class="lk" data-a="ir" data-id="importar">Traer desde Laudus</button>'}</p>`;
   return`<p class="row"><span class="mut" style="flex:1">${l.length} documentos, ${$m(l.reduce((a,d)=>a+(fin?bruto(d):saldoDoc(d)),0))}</span>${fin?'':'<button class="lk" data-a="selTodo">Seleccionar lista</button>'}</p>`+l.slice(0,P.max).map(d=>{const at=!fin&&d.fechaPago<H,pg=pagado(d);
   return`<div class="doc">${fin?'<span></span>':`<input type="checkbox" data-s="${h(d.id)}" ${P.sel.has(d.id)?'checked':''} aria-label="Seleccionar ${h(d.razon)}">`}<button class="q" data-a="doc" data-id="${h(d.id)}"><b>${h(d.razon)}</b><span class="mut">${E?'':h(S.empresas[d.empresaId]?.sigla||'')+', '}${h(d.tipo)} ${h(d.folio)}${d.concepto?', '+h(d.concepto):''}${fin?'':'. Vence '+corta(d.vencimiento)}</span>${pg&&!fin?` <span class="tag o">Abonado ${$m(pg)}</span>`:''}${d.cerrado?` <span class="tag">${h(d.cerrado)}</span>`:''}</button><b class="n">${md(fin?bruto(d):saldoDoc(d))}</b>
   <div class="fe">${fin?`<span>${(pagos[d.id]||[]).map(m=>ff(m.fecha)).join(', ')}</span>`:`<label class="${at?'neg':''}">${c?'Pago':'Cobro'} <input type="date" data-fp="${h(d.id)}" value="${d.fechaPago}"></label>`}</div>${fin?'':`<button class="b" data-a="pagar" data-id="${h(d.id)}">${c?'Dar por pagada':'Dar por cobrada'}</button>`}</div>`}).join('')+(l.length>P.max?`<button class="b" data-a="mas">Mostrar más (${l.length-P.max})</button>`:'')}
@@ -163,18 +164,18 @@ function dPagar(ids){const ds=ids.map(i=>S.docs[i]).filter(d=>d&&abierto(d));if(
     let m=null;if(uno){m=num(f.monto);if(!m)return'Escribe un monto válido.';if(Math.sign(m)!==Math.sign(t))return'El monto debe tener el mismo signo que el documento.';if(Math.abs(m)>Math.abs(t))return`El monto supera lo pendiente (${$m(t)}).`}
     const lote=uid(),ops=ds.map((d,i)=>['movs',lote+i,{empresaId:e0,cuentaId:f.cta,docId:d.id,fecha:f.fecha,monto:sg(d)*(m??saldoDoc(d)),glosa:d.razon+' '+d.folio,conciliado:null}]);
     P.sel.clear();put(ops);toast(uno?(m!==t?'Abono registrado':'Registrada como '+v):`${ds.length} registradas`,'Deshacer',()=>put(ops.map(o=>[o[0],o[1],null])))})}
-function dDoc(id){const d=S.docs[id];if(!d)return;const ms=pagos[id]||[],c=d.libro==='compra',fpc=/propia/i.test(d.tipo);
+function dDoc(id){const d=S.docs[id];if(!d)return;const ms=pagos[id]||[],c=d.libro==='compra';
   const x=dlg(d.razon,`<p class="mut">${h(S.empresas[d.empresaId]?.nombre)}. ${h(d.tipo)} ${h(d.folio)}. RUT ${h(d.rut||'sin dato')}</p><p>${h(d.concepto)}</p><p>Emitida el ${ff(d.fecha)}. Total ${$m(d.total)}. <b>Pendiente ${$m(saldoDoc(d))}</b></p>
-  ${fpc?'<p class="tag o">Factura propia de compra: si retuviste IVA, ajusta el monto a pagar.</p>':''}
+  ${d.montoAuto!=null?`<p class="mut">Retención de ${$m(Math.abs(d.total-d.montoAuto))}, ya descontada del monto a pagar. Se paga aparte al SII.</p>`:''}
   <div class="g2"><label class="f">Vencimiento<input type="date" name="venc" value="${d.vencimiento}" required></label><label class="f">Fecha de ${c?'pago':'cobro'}<input type="date" name="fp" value="${d.fechaPago}" required></label><label class="f">Monto a ${c?'pagar':'cobrar'}<input name="mc" inputmode="numeric" value="${nf.format(bruto(d))}"></label>${d.rut?`<label class="f">Plazo habitual, en días<input name="pz" type="number" min="0" max="365" value="${plazo(d.rut,d.libro)}"></label>`:''}</div>
   <label class="f">Nota<input name="nota" value="${h(d.nota)}"></label>
   ${ms.length?'<h2>Pagos registrados</h2>'+ms.map(m=>`<div class="li"><span>${ff(m.fecha)}, ${h(S.cuentas[m.cuentaId]?.nombre)}${m.conciliado?' (conciliado)':''}</span><b>${$m(m.monto*sg(d))}</b>${m.conciliado?'':`<button type="button" class="lk" data-del="${m.id}">Deshacer</button>`}</div>`).join(''):''}`,'Guardar cambios',f=>{
     if(!esF(f.venc)||!esF(f.fp))return'Revisa las fechas.';const mc=num(f.mc);if(!mc)return'Revisa el monto.';
-    const ch={vencimiento:f.venc,fechaPago:f.fp,nota:f.nota,montoCaja:mc===d.total?null:mc};
+    const ch={vencimiento:f.venc,fechaPago:f.fp,nota:f.nota,montoCaja:mc===d.total&&d.montoAuto==null?null:mc};
     if(f.venc!==d.vencimiento){ch.vencManual=true;if(f.fp===d.fechaPago&&!d.fpManual)ch.fechaPago=f.venc}if(ch.fechaPago!==d.fechaPago&&f.fp!==d.fechaPago)ch.fpManual=true;
     const ops=[['docs',id,ch]];
     if(d.rut&&f.pz!==''&&+f.pz!==plazo(d.rut,d.libro)){const k=norm(d.rut),n=+f.pz;ops.push(['plazos',k,{rut:d.rut,nombre:d.razon,dias:n}]);
-      for(const o of Object.values(S.docs))if(norm(o.rut)===k&&abierto(o)&&!o.vencManual){const v=mas(o.fecha,n);if(o.id===id&&ch.vencManual)continue;ops.push(['docs',o.id,{vencimiento:v,...(o.fpManual||(o.id===id&&ch.fpManual)?{}:{fechaPago:v})}])}}
+      for(const o of Object.values(S.docs))if(norm(o.rut)===k&&abierto(o)&&!o.vencManual&&!o.vencLaudus){const v=mas(o.fecha,n);if(o.id===id&&ch.vencManual)continue;ops.push(['docs',o.id,{vencimiento:v,...(o.fpManual||(o.id===id&&ch.fpManual)?{}:{fechaPago:v})}])}}
     put(ops);toast('Cambios guardados')},
   (d.cerrado?'<button type="button" class="b" data-re>Reabrir</button>':'')+(!ms.length?'<button type="button" class="b r" data-bo>Eliminar</button>':''));
   x.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{put([['movs',b.dataset.del,null]]);dDoc(id)});
@@ -225,28 +226,100 @@ function fechas(I){ // decide dd/mm o mm/dd mirando toda la columna de texto
   let mdy=false;for(const k of['fecha','venc'])if(I.map[k]!=null)for(const r of I.filas){const m=/^\s*(\d{1,2})[\/\-.](\d{1,2})[\/\-.]\d{2,4}/.exec(String(r[I.map[k]]??''));if(m&&+m[2]>12)mdy=true}
   return v=>{if(v==null||v==='')return null;if(typeof v==='number'){if(v<20000||v>80000)return null;const d=XLSX.SSF.parse_date_code(v,{date1904:I.d1904});return d?`${d.y}-${String(d.m).padStart(2,'0')}-${String(d.d).padStart(2,'0')}`:null}
     let m=/^\s*(\d{4})-(\d\d)-(\d\d)/.exec(v);if(m)return m.slice(1).join('-');m=/^\s*(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/.exec(v);if(!m)return null;let[,a,b,y]=m;if(mdy)[a,b]=[b,a];if(+b>12||+a>31||!+a||!+b)return null;if(y.length===2)y='20'+y;return`${y}-${b.padStart(2,'0')}-${a.padStart(2,'0')}`}}
-function analiza(){const fe=fechas(I),c=(r,k)=>I.map[k]==null?null:r[I.map[k]],R={nuevas:[],cambian:[],igual:0,omit:[],suma:0,ops:[]},vis={};
-  if(['folio','fecha','razon','total'].some(k=>I.map[k]==null)||!I.emp)return R;
-  I.filas.forEach((r,i)=>{if(!r.some(x=>x!=null&&x!==''))return;const fecha=fe(c(r,'fecha')),folio=String(c(r,'folio')??'').trim().replace(/\.0$/,'');let total=num(c(r,'total'));
-    if(!fecha||!folio||Number.isNaN(total)){R.omit.push(`Fila ${I.i+i+2}: ${!folio?'sin folio':!fecha?'sin fecha válida':'sin total'}`);return}
-    let tipo=String(c(r,'tipo')??'Factura').trim();tipo=DTE[tipo]||tipo;const cl=clase(tipo);if(cl==='NC')total=-Math.abs(total);
-    const rut=String(c(r,'rut')??'').trim().toUpperCase(),razon=String(c(r,'razon')??'').trim()||'Sin nombre';let id=[I.emp,I.libro,cl,norm(folio),norm(rut)].join('_');vis[id]=(vis[id]||0)+1;if(vis[id]>1)id+='_'+vis[id];
-    R.suma+=total;const ex=S.docs[id],b={tipo,folio,rut,razon,concepto:String(c(r,'concepto')??'').trim(),fecha,total};
-    const vf=fe(c(r,'venc')),v=vf||mas(fecha,plazo(rut,I.libro));
-    if(ex){const ch=Object.keys(b).filter(k=>ex[k]!==b[k]);if(!ch.length){R.igual++;return}
-      const n={...b};if(!ex.vencManual&&(ch.includes('fecha')||vf&&vf!==ex.vencimiento)){n.vencimiento=v;if(!ex.fpManual)n.fechaPago=v}R.cambian.push({...ex,...b,antes:ex.total});R.ops.push(['docs',id,n]);return}
-    const d={...b,empresaId:I.emp,libro:I.libro,origen:'laudus',vencimiento:v,fechaPago:v,vencManual:!!vf};
-    if(Math.abs(total)<=1)d.cerrado='Sin efecto en caja';else if(I.previas&&esF(I.corte)&&v<I.corte)d.cerrado='Pagada antes de usar la app';
-    R.nuevas.push(d);R.ops.push(['docs',id,d])});return R}
+/* Une documentos entrantes (Excel o API) con lo guardado, sin duplicar.
+   Orden para reconocer uno existente: id de Laudus, luego empresa+libro+clase+folio+RUT, luego folio+RUT+total. */
+const DELIBRO=['FA','FE','FC','NC','ND'];
+function fusiona(items,emp,libro,{corte,api}={}){
+  const R={nuevas:[],cambian:[],igual:0,anuladas:0,ojo:[],suma:0,otros:0,nOtros:0,ops:[],vistos:new Set()},vis={},porL={},porF={};
+  for(const d of Object.values(S.docs))if(d.empresaId===emp&&d.libro===libro&&d.origen!=='manual'){if(d.laudusId)porL[d.laudusId]=d;(porF[norm(d.folio)+'|'+norm(d.rut)]??=[]).push(d)}
+  for(const x of items){
+    const tipo=DTE[x.tipo]||x.tipo||DTE[x.tipoId]||'Factura';
+    const cl=clase(tipo),total=cl==='NC'?-Math.abs(x.total):x.total;
+    let id=[emp,libro,cl,norm(x.folio),norm(x.rut)].join('_');vis[id]=(vis[id]||0)+1;if(vis[id]>1)id+='_'+vis[id];
+    let ex=x.laudusId&&porL[x.laudusId]||S.docs[id];
+    if(ex&&x.laudusId&&ex.laudusId&&ex.laudusId!==x.laudusId){ex=null;id+='_L'+x.laudusId}
+    if(!ex){const c=(porF[norm(x.folio)+'|'+norm(x.rut)]||[]).filter(d=>d.total===total&&!R.vistos.has(d.id)&&!(x.laudusId&&d.laudusId));if(c.length===1)ex=c[0]}
+    if(ex)R.vistos.add(ex.id);
+    if(x.nula){if(ex&&!ex.cerrado){if((pagos[ex.id]||[]).length)R.ojo.push(`${ex.razon} ${ex.folio}: anulada en Laudus, pero tiene pagos registrados`);else{R.anuladas++;R.ops.push(['docs',ex.id,{cerrado:'Anulada en Laudus',laudusId:x.laudusId}])}}continue}
+    if(DELIBRO.includes(cl))R.suma+=total;else{R.otros+=total;R.nOtros++}if(x.revisar)R.ojo.push(`${x.razon} ${x.folio}: revisa el monto a pagar, la retención no calza con el total`);
+    const neto=x.retencion?total-Math.sign(total)*x.retencion:null,v=x.venc||mas(x.fecha,plazo(x.rut,libro));
+    if(ex){const n={},ch=[];if(ex.total!==total){n.total=total;ch.push('total')}if(ex.fecha!==x.fecha){n.fecha=x.fecha;ch.push('fecha')}
+      if(!ex.vencManual&&v!==ex.vencimiento&&(x.venc||!ex.vencLaudus&&ch.includes('fecha'))){n.vencimiento=v;if(!ex.fpManual)n.fechaPago=v;ch.push('vencimiento')}
+      if(x.venc&&!ex.vencManual&&!ex.vencLaudus)n.vencLaudus=true;
+      if(x.laudusId&&!ex.laudusId)n.laudusId=x.laudusId;if(x.periodo&&x.periodo!==ex.periodo)n.periodo=x.periodo;if(!ex.concepto&&x.concepto)n.concepto=x.concepto;
+      if(neto!=null&&(ex.montoCaja==null||ex.montoCaja===ex.montoAuto)&&ex.montoCaja!==neto){n.montoCaja=n.montoAuto=neto;ch.push('monto a pagar')}
+      if(ex.cerrado==='Anulada en Laudus'){n.cerrado=null;ch.push('reactivada')}
+      if(Object.keys(n).length)R.ops.push(['docs',ex.id,n]);if(ch.length)R.cambian.push({...ex,...n,antes:ex.total,ch});else R.igual++;continue}
+    const d={tipo,folio:x.folio,rut:x.rut,razon:x.razon||'Sin nombre',concepto:x.concepto,fecha:x.fecha,total,empresaId:emp,libro,origen:'laudus',vencimiento:v,fechaPago:v};
+    if(x.venc)d.vencLaudus=true;if(x.periodo)d.periodo=x.periodo;if(x.laudusId)d.laudusId=x.laudusId;if(neto!=null)d.montoCaja=d.montoAuto=neto;
+    if(Math.abs(total)<=1)d.cerrado='Sin efecto en caja';else if(esF(corte)&&v<corte)d.cerrado='Pagada antes de usar la app';
+    R.vistos.add(id);R.nuevas.push(d);R.ops.push(['docs',id,d])}
+  return R}
+function analiza(){const fe=fechas(I),c=(r,k)=>I.map[k]==null?null:r[I.map[k]],it=[],omit=[];
+  if(['folio','fecha','razon','total'].some(k=>I.map[k]==null)||!I.emp)return{nuevas:[],cambian:[],igual:0,omit,suma:0,ops:[]};
+  I.filas.forEach((r,i)=>{if(!r.some(x=>x!=null&&x!==''))return;const fecha=fe(c(r,'fecha')),folio=String(c(r,'folio')??'').trim().replace(/\.0$/,''),total=num(c(r,'total'));
+    if(!fecha||!folio||Number.isNaN(total)){omit.push(`Fila ${I.i+i+2}: ${!folio?'sin folio':!fecha?'sin fecha válida':'sin total'}`);return}
+    it.push({tipo:String(c(r,'tipo')??'').trim(),folio,rut:String(c(r,'rut')??'').trim().toUpperCase(),razon:String(c(r,'razon')??'').trim(),concepto:String(c(r,'concepto')??'').trim(),fecha,venc:fe(c(r,'venc')),total})});
+  return{...fusiona(it,I.emp,I.libro,{corte:I.previas?I.corte:null}),omit}}
+
+/* ===== Laudus por API ===== */
+const T={modo:'mes',mes:'',desde:'',hasta:'',emp:null,libros:{compra:true,venta:true},otros:true,previas:false,corte:'',res:null,va:''};
+const sync=(e,l)=>S.ajustes[`sync_${e}_${l}`];
+/* Meses del libro que toca traer, o null si se eligió un rango de emisión */
+const meses=()=>{const m=hoy().slice(0,8)+'01',c=(...n)=>n.map(i=>masMes(m,i).slice(0,7));return T.modo==='mes'?c(0):T.modo==='ant'?c(-1):T.modo==='tres'?c(-2,-1,0):T.modo==='otro'?(T.mes?[T.mes]:[]):null};
+const tramos=l=>{const m=meses();return m?m.map(p=>l==='compra'?{periodo:p}:{desde:p+'-01',hasta:mas(masMes(p+'-01',1),-1)}):[{desde:T.desde,hasta:T.hasta}]};
+async function pide(q){
+  if(window.DEMO)return demoApi(q);
+  const r=await fetch(window.LAUDUS_URL||`https://us-central1-${window.FIREBASE_CONFIG.projectId}.cloudfunctions.net/laudus`,{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+await firebase.auth().currentUser.getIdToken()},body:JSON.stringify(q)});
+  let j;try{j=await r.json()}catch{throw Error('La función de Laudus respondió con un error ('+r.status+').')}
+  if(!r.ok)throw Error(j.error||'Error '+r.status);return j}
+async function trae(){
+  const es=Object.values(S.empresas).filter(e=>T.emp.has(e.id)),ls=['compra','venta'].filter(l=>T.libros[l]);T.res=[];
+  for(const e of es)for(const l of ls){const x={e,l};T.va=`Consultando ${l==='compra'?'compras':'ventas'} de ${e.nombre}…`;render();
+    try{let docs=[],sin=[];const tr=tramos(l);
+      for(const t of tr){let off=0;do{const j=await pide({rut:e.rut,libro:l,...t,offset:off,sin});docs.push(...j.docs);off=j.siguiente;sin=j.sin||[]}while(off!=null)}
+      docs=[...new Map(docs.map(d=>[d.laudusId||d,d])).values()];
+      if(!T.otros)docs=docs.filter(d=>DELIBRO.includes(clase(DTE[d.tipo]||d.tipo||DTE[d.tipoId]||'Factura')));
+      const mal=docs.filter(d=>!d.fecha);docs=docs.filter(d=>d.fecha);for(const d of docs)if(!d.folio||d.folio==='0')d.folio='S/N';
+      const R=fusiona(docs,e.id,l,{corte:T.previas?T.corte:null});
+      if(mal.length)R.ojo.push(`${mal.length} documentos sin fecha no se guardaron`);
+      if(sin.includes('totals.VATWithheld'))R.ojo.push('Laudus no entregó las retenciones. Revisa los montos a pagar.');
+      const cae=d=>tr.some(t=>t.periodo?d.periodo===t.periodo:d.fecha>=t.desde&&d.fecha<=t.hasta);
+      R.faltan=Object.values(S.docs).filter(d=>d.empresaId===e.id&&d.libro===l&&d.laudusId&&!d.cerrado&&cae(d)&&!R.vistos.has(d.id)&&(T.otros||DELIBRO.includes(clase(d.tipo))));
+      put([...R.ops,['ajustes',`sync_${e.id}_${l}`,{cuando:Date.now(),docs:docs.length}]]);x.R=R}
+    catch(err){console.error(err);x.err=err instanceof TypeError?'No pude llegar a la función de Laudus. Revisa internet, o que esté publicada en Firebase.':err.message}
+    T.res.push(x)}
+  T.va='';T.previas=false;render()}
+function vApi(){
+  if(!window.DEMO&&!nube)return`<h2>Actualizar desde Laudus</h2><p>Disponible al conectar Firebase y publicar su función. Mientras tanto, importa el Excel.</p>`;
+  const es=Object.values(S.empresas),ok=e=>window.DEMO||e.rut;if(!T.emp)T.emp=new Set(es.filter(e=>ok(e)&&enE(e)).map(e=>e.id));if(!T.desde){T.hasta=hoy();T.desde=T.hasta.slice(0,8)+'01'}const listo=T.modo==='rango'?T.desde<=T.hasta:meses().length>0;
+  const nunca=es.some(e=>T.emp.has(e.id)&&!sync(e.id,'compra')&&!sync(e.id,'venta'));if(!T.corte)T.corte=Object.values(S.cuentas).map(c=>c.fechaInicio).sort()[0]||hoy();
+  const cu=e=>['compra','venta'].map(l=>sync(e.id,l)?.cuando).filter(Boolean).sort().at(-1);
+  return`<h2>Actualizar desde Laudus</h2>${window.DEMO?'<p class="tag o">En esta prueba la respuesta de Laudus es simulada.</p>':''}
+  <div class="seg">${[['mes','Este mes'],['ant','Mes anterior'],['tres','Últimos 3 meses'],['otro','Otro mes'],['rango','Rango de fechas']].map(([k,t])=>`<button data-a="rango" data-id="${k}" aria-pressed="${T.modo===k}">${t}</button>`).join('')}</div>
+  ${T.modo==='rango'?`<div class="g2"><label class="f">Emitidos desde<input type="date" id="td" value="${T.desde}"></label><label class="f">Hasta<input type="date" id="th" value="${T.hasta}"></label></div>`:T.modo==='otro'?`<label class="f">Mes del libro<select id="tm">${opt([['','Elige el mes'],...Array.from({length:24},(_,i)=>{const m=masMes(hoy().slice(0,8)+'01',-i);return[m.slice(0,7),ff(m,{month:'long',year:'numeric'})]})],T.mes)}</select></label>`:''}
+  <p class="mut">${T.modo==='rango'?'Compras y ventas según su fecha de emisión.':'Compras según el período del libro. Ventas según su fecha de emisión.'}</p>
+  ${es.map(e=>`<label class="li"><span class="row" style="flex-wrap:nowrap"><input type="checkbox" data-te="${e.id}" ${T.emp.has(e.id)?'checked':''} ${ok(e)?'':'disabled'}><span>${h(e.nombre)}</span></span><span class="mut">${ok(e)?(cu(e)?'Actualizada '+h(new Date(cu(e)).toLocaleString('es-CL',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})):'Nunca actualizada'):'Falta su RUT en Ajustes'}</span></label>`).join('')}
+  <div class="row" style="margin:12px 0;gap:22px">${[['compra','Compras'],['venta','Ventas']].map(([k,t])=>`<label class="row"><input type="checkbox" data-tl="${k}" ${T.libros[k]?'checked':''}> ${t}</label>`).join('')}</div>
+  <label class="row" style="flex-wrap:nowrap;margin:12px 0"><input type="checkbox" id="to" ${T.otros?'checked':''}><span>Incluir honorarios y otros documentos que no van en el libro</span></label>
+  ${nunca?`<label class="row" style="flex-wrap:nowrap;margin:12px 0"><input type="checkbox" id="tp" ${T.previas?'checked':''}><span>Dar por ya pagadas las nuevas que vencen antes de esta fecha</span></label>${T.previas?`<input type="date" id="tc" value="${T.corte}" aria-label="Fecha de corte" style="max-width:200px;margin-bottom:12px">`:''}`:''}
+  <button class="b p" data-a="trae" ${T.va||!T.emp.size||!listo||!(T.libros.compra||T.libros.venta)?'disabled':''}>${T.va?'Actualizando…':'Actualizar'}</button><p role="status">${h(T.va)}</p>
+  ${(T.res||[]).map(({e,l,R,err})=>`<div class="cuad"><div><b>${h(e.nombre)}, ${l==='compra'?'compras':'ventas'}</b></div>${err?`<p class="neg">${h(err)}</p>`:`<div><span>Total del libro</span><span>${$m(R.suma)}</span></div>${R.nOtros?`<div><span>${R.nOtros} fuera del libro</span><span>${$m(R.otros)}</span></div>`:''}<div class="tot"><span>Nuevos</span><b>${R.nuevas.length}</b></div><div><span>Actualizados</span><b>${R.cambian.length}</b></div><div><span>Sin cambios</span><b>${R.igual}</b></div>${R.anuladas?`<div><span>Anulados en Laudus</span><b>${R.anuladas}</b></div>`:''}
+  ${R.cambian.length?`<details><summary class="lk">Ver qué cambió</summary>${R.cambian.slice(0,50).map(d=>`<p class="mut">${h(d.razon)} ${h(d.folio)}: ${h(d.ch.join(', '))}${d.antes!==d.total?`. ${$m(d.antes)} pasa a ${$m(d.total)}`:''}</p>`).join('')}</details>`:''}
+  ${R.ojo.map(t=>`<p class="neg">${h(t)}</p>`).join('')}${R.faltan.length?`<details><summary class="lk neg">${R.faltan.length} ya no aparecen en Laudus</summary><p class="mut">No los elimino. Revísalos: pudieron borrarse o cambiar de período o fecha.</p>${R.faltan.slice(0,50).map(d=>`<p class="mut">${h(d.razon)} ${h(d.folio)}, ${$m(d.total)}</p>`).join('')}</details>`:''}`}</div>`).join('')}`}
+const demoN={};
+async function demoApi(q){await new Promise(r=>setTimeout(r,500));const e=Object.values(S.empresas).find(x=>T.va.includes(x.nombre))?.id||'',k=e+q.libro,v=demoN[k]=(demoN[k]||0)+1,n=q.libro==='venta'?2:5;
+  const docs=Array.from({length:n+(v>1?1:0)},(_,i)=>({laudusId:'d'+i,tipo:'Factura Electrónica',folio:String((q.libro==='venta'?910:7200)+i),rut:'76.55'+i+'.120-'+i,razon:(q.libro==='venta'?['Maderas Huequén','Exportadora Valle Norte','Aserradero Río Picoiquén']:['Ferretería Los Robles','Combustibles del Sur','Taller Nahuelbuta','Transportes Renaico','Viveros El Manzano','Seguros Cordillera'])[i],concepto:'',fecha:q.desde||q.periodo+'-01',periodo:q.periodo||null,venc:mas(q.desde||q.periodo+'-01',30+i*5),nula:false,total:(850+i*417)*1000+(v>1&&!i?50000:0),retencion:0}));
+  return{docs,siguiente:null}}
 function vImp(){if(!Object.keys(S.empresas).length)return`<h1>Importar libro</h1><p>Primero agrega tus empresas, para saber a cuál corresponde cada libro.</p><button class="b p" data-a="ir" data-id="flujo">Agregar empresas</button>`;
-  if(!I)return`<h1>Importar libro</h1><p>En Laudus abre el libro de compras o de ventas del mes, expórtalo a Excel y elígelo aquí.</p><label class="suelta" id="zona"><b>Elegir archivo de Laudus</b><br><span class="mut">Excel o CSV. En el PC también puedes arrastrarlo.</span><input type="file" id="fi" accept=".xlsx,.xls,.csv,.txt"></label><p>Puedes volver a importar el mismo mes las veces que quieras. No se duplican documentos ni se pierden tus fechas de pago.</p><p id="ie" class="neg"></p>`;
-  const falta=['folio','fecha','razon','total'].filter(k=>I.map[k]==null),R=analiza();I.R=R;const pc=R.nuevas.filter(d=>/propia/i.test(d.tipo)).length;
+  if(!I)return`<h1>Traer documentos</h1>${vApi()}<h2>Importar desde Excel</h2><p>En Laudus abre el libro de compras o de ventas del mes, expórtalo a Excel y elígelo aquí.</p><label class="suelta" id="zona"><b>Elegir archivo de Laudus</b><br><span class="mut">Excel o CSV. En el PC también puedes arrastrarlo.</span><input type="file" id="fi" accept=".xlsx,.xls,.csv,.txt"></label><p>Puedes volver a importar el mismo mes las veces que quieras. No se duplican documentos ni se pierden tus fechas de pago.</p><p id="ie" class="neg"></p>`;
+  const falta=['folio','fecha','razon','total'].filter(k=>I.map[k]==null),R=analiza();I.R=R;
   const cta=Object.values(S.cuentas).filter(c=>c.empresaId===I.emp).map(c=>c.fechaInicio).sort()[0];if(!I.corte)I.corte=cta||hoy();
   return`<h1>${h(I.nombre)}</h1><div class="g2"><label class="f">Empresa<select id="ii"><option value="">Elige la empresa</option>${optEmp(I.emp)}</select></label><label class="f">Libro<select id="il">${opt([['compra','Compras'],['venta','Ventas']],I.libro)}</select></label></div>
   <details ${falta.length?'open':''}><summary class="lk">Ajustar columnas</summary><div class="g2">${Object.keys(SIN).map(k=>`<label class="f">${NOM[k]}<select data-m="${k}"><option value="">No viene</option>${opt(I.hs.map((x,j)=>[String(j),x]),String(I.map[k]??''))}</select></label>`).join('')}</div></details>
   ${falta.length?`<p class="neg">Falta indicar: ${falta.map(k=>NOM[k].toLowerCase()).join(', ')}.</p>`:!I.emp?'<p class="neg">Elige la empresa para continuar.</p>':`<div class="cuad"><div><span>Documentos nuevos</span><b>${R.nuevas.length}</b></div><div><span>Con cambios en Laudus</span><b>${R.cambian.length}</b></div><div><span>Ya cargados, sin cambios</span><b>${R.igual}</b></div><div class="tot"><span>Total del libro</span><span>${$m(R.suma)}</span></div></div>
   <p class="mut">Compara el total con el de Laudus antes de importar.${I.map.venc==null?' El libro no trae vencimiento: se calcula con el plazo de cada proveedor o cliente.':''}</p>
-  ${R.omit.length?`<details><summary class="lk">${R.omit.length} filas omitidas</summary><p class="mut">${R.omit.slice(0,30).map(h).join('<br>')}</p></details>`:''}${pc?`<p>${pc} factura${pc>1?'s':''} propia${pc>1?'s':''} de compra. Si hubo retención de IVA, ajusta el monto a pagar en cada una.</p>`:''}
+  ${R.omit.length?`<details><summary class="lk">${R.omit.length} filas omitidas</summary><p class="mut">${R.omit.slice(0,30).map(h).join('<br>')}</p></details>`:''}
   ${R.nuevas.length?`<label class="row" style="flex-wrap:nowrap;margin:12px 0"><input type="checkbox" id="ip" ${I.previas?'checked':''}><span>Dar por ya pagadas las que vencen antes de esta fecha</span></label>${I.previas?`<input type="date" id="ico" value="${I.corte}" aria-label="Fecha de corte" style="max-width:200px"><p class="mut">Quedan cerradas ${R.nuevas.filter(d=>d.cerrado).length}, sin tocar el saldo del banco.</p>`:''}`:''}
   <p class="row"><button class="b p" data-a="importa" ${R.ops.length?'':'disabled'}>${R.ops.length?`Importar ${R.ops.length} documentos`:'Nada nuevo que importar'}</button><button class="b" data-a="otro">Elegir otro archivo</button></p>
   <div class="scroll"><table><tr><th>Documento</th><th>Razón social</th><th>Emisión</th><th>Vence</th><th class="n">Total</th></tr>${[...R.cambian,...R.nuevas].slice(0,15).map(d=>`<tr><td>${h(d.tipo)} ${h(d.folio)}</td><td>${h(d.razon)}</td><td class="fx">${ff(d.fecha)}</td><td class="fx">${ff(d.vencimiento)}</td><td class="n">${d.antes!=null&&d.antes!==d.total?$m(d.antes)+' pasa a ':''}${md(d.total)}</td></tr>`).join('')}</table></div>`}`}
@@ -254,13 +327,14 @@ async function toma(f){if(!f)return;try{I=await leer(f);render()}catch(e){consol
 
 /* ===== Ajustes ===== */
 function vAj(){const g=S.ajustes.general||{},pz=Object.entries(S.plazos).sort((a,b)=>a[1].nombre.localeCompare(b[1].nombre));
-  return`<h1>Ajustes</h1><h2>Empresas y cuentas</h2>${Object.values(S.empresas).map(e=>`<div class="li"><b>${h(e.nombre)}${e.sigla?` (${h(e.sigla)})`:''}</b><button class="lk" data-a="edEmp" data-id="${e.id}">Editar</button></div>${Object.values(S.cuentas).filter(c=>c.empresaId===e.id).map(c=>`<div class="li" style="padding-inline-start:16px"><span>${h(c.nombre)}<br><span class="mut">Parte el ${ff(c.fechaInicio)} con ${$m(c.saldoInicio)}</span></span><button class="lk" data-a="edCta" data-id="${c.id}">Editar</button></div>`).join('')}`).join('')||'<p class="mut">Sin empresas.</p>'}
+  return`<h1>Ajustes</h1><h2>Empresas y cuentas</h2>${Object.values(S.empresas).map(e=>`<div class="li"><b>${h(e.nombre)}${e.sigla?` (${h(e.sigla)})`:''}</b>${nube&&e.rut?`<button class="lk" data-a="probar" data-id="${e.id}">Probar Laudus</button>`:''}<button class="lk" data-a="edEmp" data-id="${e.id}">Editar</button></div>${Object.values(S.cuentas).filter(c=>c.empresaId===e.id).map(c=>`<div class="li" style="padding-inline-start:16px"><span>${h(c.nombre)}<br><span class="mut">Parte el ${ff(c.fechaInicio)} con ${$m(c.saldoInicio)}</span></span><button class="lk" data-a="edCta" data-id="${c.id}">Editar</button></div>`).join('')}`).join('')||'<p class="mut">Sin empresas.</p>'}
   <p class="row"><button class="b" data-a="nuevaEmp">Agregar empresa</button>${Object.keys(S.empresas).length?'<button class="b" data-a="nuevaCta">Agregar cuenta</button>':''}</p>
   <h2>Plazo por defecto</h2><form id="pg"><div class="g2"><label class="f">Compras, días<input name="c" type="number" min="0" max="365" value="${g.diasCompra??30}"></label><label class="f">Ventas, días<input name="v" type="number" min="0" max="365" value="${g.diasVenta??30}"></label></div><button class="b">Guardar plazos</button></form><p class="mut">Se usa en las próximas importaciones, cuando el proveedor o cliente no tiene plazo propio.</p>
   ${pz.length?`<h2>Plazos por proveedor o cliente</h2>${pz.map(([k,p])=>`<div class="li"><span>${h(p.nombre)}</span><span>${p.dias} días</span><button class="lk" data-a="delPz" data-id="${h(k)}">Quitar</button></div>`).join('')}`:''}
   ${window.DEMO?'':`<h2>Respaldo</h2><p class="row"><button class="b" data-a="resp">Descargar respaldo</button><label class="b" style="display:inline-flex;align-items:center">Restaurar respaldo<input type="file" id="rf" accept=".json" hidden></label></p>`}
   <h2>Datos</h2><p>${nube?`Sincronizado con Firebase como ${h(usuario.email)}.`:'Modo local: los datos están solo en este equipo.'}</p>${nube?'<button class="b" data-a="salir">Cerrar sesión</button>':'<button class="b r" data-a="borra">Borrar todos los datos de este equipo</button>'}`}
-function dEmp(id){const e=S.empresas[id]||{};dlg(id?'Editar empresa':'Nueva empresa',`<label class="f">Nombre<input name="n" value="${h(e.nombre)}" required></label><label class="f">Sigla en el nombre del archivo<input name="s" value="${h(e.sigla)}" maxlength="8" placeholder="Ej. FLC"></label><p class="mut">Con la sigla reconozco la empresa al importar "Libro Compras FLC".</p>`,'Guardar',f=>{put([['empresas',id||uid(),{nombre:f.n.trim(),sigla:f.s.trim().toUpperCase()}]]);toast('Empresa guardada')},id&&!Object.values(S.docs).some(d=>d.empresaId===id)&&!Object.values(S.cuentas).some(c=>c.empresaId===id)?'<button type="button" class="b r" data-bo>Eliminar</button>':'');const b=$('#d [data-bo]');if(b)b.onclick=()=>{put([['empresas',id,null]]);$('#d').close()}}
+const rutOk=k=>{if(!/^\d{6,8}[0-9K]$/.test(k))return false;let s=0,m=2;for(let i=k.length-2;i>=0;i--){s+=k[i]*m;m=m===7?2:m+1}const v=11-s%11;return k.at(-1)===(v===11?'0':v===10?'K':String(v))};
+function dEmp(id){const e=S.empresas[id]||{};dlg(id?'Editar empresa':'Nueva empresa',`<label class="f">Nombre<input name="n" value="${h(e.nombre)}" required></label><label class="f">RUT, como está en Laudus<input name="r" value="${h(e.rut)}" placeholder="Ej. 76.111.111-1"></label><label class="f">Sigla en el nombre del archivo<input name="s" value="${h(e.sigla)}" maxlength="8" placeholder="Ej. FLC"></label><p class="mut">Con la sigla reconozco la empresa al importar "Libro Compras FLC".</p>`,'Guardar',f=>{const k=norm(f.r);if(k&&!rutOk(k))return'Ese RUT no es válido. Revisa el dígito verificador.';put([['empresas',id||uid(),{rut:k?k.slice(0,-1)+'-'+k.slice(-1):'',nombre:f.n.trim(),sigla:f.s.trim().toUpperCase()}]]);toast('Empresa guardada')},id&&!Object.values(S.docs).some(d=>d.empresaId===id)&&!Object.values(S.cuentas).some(c=>c.empresaId===id)?'<button type="button" class="b r" data-bo>Eliminar</button>':'');const b=$('#d [data-bo]');if(b)b.onclick=()=>{put([['empresas',id,null]]);$('#d').close()}}
 function dCta(id,emp){const c=S.cuentas[id]||{};dlg(id?'Editar cuenta':'Nueva cuenta bancaria',`<label class="f">Empresa<select name="e">${optEmp(c.empresaId||emp||E)}</select></label><label class="f">Banco o nombre de la cuenta<input name="n" value="${h(c.nombre)}" required placeholder="Ej. BancoEstado corriente"></label><div class="g2"><label class="f">Fecha de partida<input type="date" name="f" value="${c.fechaInicio||hoy()}" required></label><label class="f">Saldo al comenzar ese día<input name="s" inputmode="numeric" value="${c.saldoInicio==null?'':nf.format(c.saldoInicio)}" required></label></div>`,'Guardar',f=>{const s=num(f.s);if(Number.isNaN(s))return'Escribe el saldo. Puede ser 0.';if(!f.e)return'Primero agrega una empresa.';
   if(id&&(movCta[id]||[]).some(m=>m.fecha<f.f))return'Hay movimientos anteriores a esa fecha. Usa una fecha más antigua.';if(id&&f.e!==c.empresaId&&movCta[id]?.length)return'La cuenta ya tiene movimientos, no puede cambiar de empresa.';
   put([['cuentas',id||uid(),{empresaId:f.e,nombre:f.n.trim(),fechaInicio:f.f,saldoInicio:s}]]);toast('Cuenta guardada')},id&&!movCta[id]?.length?'<button type="button" class="b r" data-bo>Eliminar</button>':'');const b=$('#d [data-bo]');if(b)b.onclick=()=>{put([['cuentas',id,null],...Object.keys(S.saldos).filter(k=>S.saldos[k].cuentaId===id).map(k=>['saldos',k,null])]);$('#d').close()}}
@@ -270,13 +344,13 @@ function demo(){const H=hoy(),o=[],pv=['Ferretería Los Robles','Agroinsumos Mal
   put(o);toast('Datos de ejemplo cargados. Los borras en Ajustes.')}
 
 /* ===== Navegación y eventos ===== */
-let vista='flujo';const V={flujo:['Flujo',vFlujo],pagos:['Pagos',vPagos],banco:['Banco',vBanco],importar:['Importar',vImp],ajustes:['Ajustes',vAj]};
+let vista='flujo';const V={flujo:['Flujo',vFlujo],pagos:['Pagos',vPagos],banco:['Banco',vBanco],importar:['Laudus',vImp],ajustes:['Ajustes',vAj]};
 function render(){if(window.FIREBASE_CONFIG&&!usuario)return;const es=Object.values(S.empresas);if(E&&!S.empresas[E])E='';
   $('#emp').innerHTML=`<option value="">Todas las empresas</option>`+optEmp(E);$('#emp').hidden=es.length<2;
   $('#nav').innerHTML=Object.entries(V).map(([k,v])=>`<button data-a="ir" data-id="${k}" ${k===vista?'aria-current="page"':''}>${v[0]}</button>`).join('');
   $('#v').innerHTML=V[vista][1]();barra();if(vista==='flujo')dibuja()}
 const ir=(v)=>{vista=v;render();scrollTo(0,0)};
-const A={ir:d=>ir(d.id),gran:d=>{gran=d.id;abiertoPer=null;render()},per:d=>{abiertoPer=abiertoPer===d.id?null:d.id;render()},demo,mis4(){put([['La Cabaña','FLC'],['Inmobiliaria Valle Verde','IVV'],['Transportes La Cabaña','TLC'],['Constructora Valle Verde','CVV']].map(([nombre,sigla])=>['empresas',uid(),{nombre,sigla}]));ir('ajustes');toast('Listo. Ahora agrega la cuenta bancaria de cada una.')},
+const A={ir:d=>{if(d.id==='importar'&&!T.va){T.res=null;T.emp=null}ir(d.id)},trae:()=>{if(!T.va)trae()},rango(d){T.modo=d.id;render()},async probar(d){const e=S.empresas[d.id];toast('Probando '+e.nombre+'…');try{await pide({accion:'probar',rut:e.rut});toast(e.nombre+': conexión con Laudus correcta')}catch(x){toast(e.nombre+': '+(x instanceof TypeError?'no pude llegar a la función de Laudus':x.message))}},gran:d=>{gran=d.id;abiertoPer=null;render()},per:d=>{abiertoPer=abiertoPer===d.id?null:d.id;render()},demo,mis4(){put([['La Cabaña','FLC',''],['Inmobiliaria Valle Verde','IVV',''],['Transportes La Cabaña','TLC',''],['Constructora Valle Verde','CVV','']].map(([nombre,sigla,rut])=>['empresas',uid(),{nombre,sigla,rut}]));ir('ajustes');toast('Listo. Ahora agrega la cuenta bancaria de cada una.')},
   nuevaEmp:()=>dEmp(),edEmp:d=>dEmp(d.id),nuevaCta:()=>dCta(),edCta:d=>dCta(d.id),verAtr(){P.f='atrasadas';ir('pagos')},irBanco(d){B.c=d.id;B.f=d.f;ir('banco')},
   libro(d){P.libro=d.id;P.sel.clear();P.max=100;render()},filtro(d){P.f=d.id;P.max=100;render()},mas(){P.max+=200;render()},manual:dManual,excel,doc:d=>dDoc(d.id),pagar:d=>dPagar([d.id]),pagarSel:()=>dPagar([...P.sel]),limpia(){P.sel.clear();render()},selTodo(){listaDocs().forEach(d=>P.sel.add(d.id));render()},
   mover(){dlg('Cambiar fecha de pago',`<label class="f">Nueva fecha<input type="date" name="f" value="${hoy()}" required></label>`,'Cambiar fecha',f=>{put([...P.sel].map(i=>['docs',i,{fechaPago:f.f,fpManual:true}]));P.sel.clear();render();toast('Fecha cambiada')})},
@@ -294,6 +368,9 @@ document.addEventListener('change',async e=>{const t=e.target,d=t.dataset;
   else if(d.s){t.checked?P.sel.add(d.s):P.sel.delete(d.s);barra()}
   else if(d.c)put([['movs',d.c,{conciliado:t.checked?B.f:null}]]);
   else if(t.id==='bc'){B.c=t.value;render()}else if(t.id==='bf'){if(esF(t.value))B.f=t.value;render()}
+  else if(d.te){t.checked?T.emp.add(d.te):T.emp.delete(d.te);render()}else if(d.tl){T.libros[d.tl]=t.checked;render()}
+  else if(t.id==='td'||t.id==='th'){if(esF(t.value))T[t.id==='td'?'desde':'hasta']=t.value;render()}
+  else if(t.id==='tm'){T.mes=t.value;render()}else if(t.id==='to'){T.otros=t.checked;render()}else if(t.id==='tp'){T.previas=t.checked;render()}else if(t.id==='tc'){T.corte=t.value;render()}
   else if(t.id==='fi')toma(t.files[0]);
   else if(t.id==='ii'){I.emp=t.value;I.corte='';render()}else if(t.id==='il'){I.libro=t.value;render()}
   else if(d.m){t.value===''?delete I.map[d.m]:I.map[d.m]=+t.value;render()}
