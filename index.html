@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="es-CL"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Control Tesorería</title>
+<meta name="claude:search" content="Aplicación de tesorería para varias empresas. Importa libros de compras y ventas, lleva vencimientos y fechas de pago, registra pagos y cobros, proyecta el flujo de caja y concilia el saldo del banco. Interfaz blanca y verde pino.">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/icon-192.png"><link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="theme-color" content="#17463a">
+<style>
+@font-face{font-family:Archivo;src:url(lib/archivo.woff2) format("woff2");font-weight:100 900;font-display:swap}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#101a16);--ink:light-dark(#14231c,#e8f0eb);--mut:light-dark(#54645c,#a3b5ab);--rule:light-dark(#d3dcd6,#2b3b34);--soft:light-dark(#eef4f0,#18261f);--pine:light-dark(#17463a,#12352c);--act:light-dark(#17614d,#7fd1b4);--onact:light-dark(#fff,#0c1f18);--red:light-dark(#ab1f3b,#ff93a4);--gold:#f3c552}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Archivo,system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-x:clip}
+h1{font-size:28px;line-height:1.1;margin:0;font-weight:700}h2{font-size:19px;margin:28px 0 10px}p{margin:6px 0}
+button,input,select{font:inherit;color:inherit}
+input,select{height:44px;padding:0 10px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);width:100%}
+input[type=checkbox]{width:22px;height:22px;accent-color:#17614d;margin:0}
+.b{min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--rule);background:var(--bg);cursor:pointer;font-weight:600}
+.b{flex:none}.b.p{background:var(--act);color:var(--onact);border-color:var(--act)}.b.r{color:var(--red)}.b:disabled{opacity:.45}
+.lk{background:none;border:0;padding:8px 0;color:var(--act);font-weight:600;cursor:pointer;text-align:start}
+:focus-visible{outline:3px solid var(--gold);outline-offset:1px}
+.mut{color:var(--mut);font-size:14px}.neg{color:var(--red)}.n{text-align:end;white-space:nowrap}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+label.f{display:grid;gap:4px;font-size:14px;font-weight:600;margin:10px 0}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* marco */
+#top{background:var(--pine);color:#fff;display:flex;gap:12px;align-items:center;padding:calc(10px + env(safe-area-inset-top)) 16px 10px}
+#top b{font-size:17px;flex:1}#top select{width:auto;max-width:56vw;background:transparent;color:#fff;border-color:#ffffff66}#top option{color:#14231c;background:#fff}
+#nav{position:fixed;inset:auto 0 0;z-index:5;display:flex;background:var(--bg);border-top:1px solid var(--rule);padding-bottom:env(safe-area-inset-bottom)}
+#nav button{flex:1;border:0;background:none;min-height:56px;font-size:13px;font-weight:600;color:var(--mut);cursor:pointer;border-top:3px solid transparent}
+#nav button[aria-current=page]{color:var(--act);border-color:var(--act)}
+#v{padding:18px 16px 150px;max-width:1180px}
+#aviso{background:var(--gold);color:#2a2106;padding:8px 16px;font-size:14px}#aviso button{color:#2a2106;text-decoration:underline;padding:0}
+#toast{position:fixed;inset:calc(72px + env(safe-area-inset-top)) 16px auto;z-index:30;background:#14231c;color:#fff;padding:12px 16px;border-radius:6px;display:flex;gap:14px;align-items:center;justify-content:space-between;max-width:520px;margin:auto}#toast button{color:var(--gold)}
+dialog{border:0;border-radius:10px;padding:20px;width:min(520px,calc(100vw - 24px));background:var(--bg);color:var(--ink);max-height:88dvh;overflow:auto}dialog::backdrop{background:#0b1a14a6}
+dialog h2{margin:0 0 8px}dialog .fin{display:flex;gap:10px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}
+@media(min-width:900px){body{display:grid;grid-template-columns:210px minmax(0,1fr);grid-template-rows:auto auto 1fr;min-height:100dvh}
+#top{grid-column:1/-1}#aviso{grid-column:1/-1}#top b{font-size:19px}
+#nav{position:sticky;top:0;align-self:start;flex-direction:column;border:0;padding:14px 0;height:auto;background:none}#nav button{flex:none;text-align:start;padding:0 20px;font-size:16px;min-height:46px;border:0;border-inline-start:4px solid transparent}
+#v{padding:24px 32px 120px;grid-column:2}#toast{inset:72px 24px auto auto}}
+/* flujo */
+.banda{background:var(--pine);color:#fff;margin:-18px -16px 0;padding:18px 16px 12px}
+.banda .cif{display:flex;gap:14px 40px;flex-wrap:wrap}.cif div span{display:block;font-size:14px;color:#cfe3d9}.cif div b{font-size:26px;line-height:1.15;font-weight:700}.cif .bajo b{color:var(--gold)}
+#gr{display:block;width:100%;height:210px;margin-top:10px;touch-action:pan-y}#tip{min-height:22px;font-size:14px;color:#cfe3d9}
+@media(min-width:900px){.banda{margin:-24px -32px 0;padding:24px 32px 14px}.cif div b{font-size:34px}#gr{height:270px}}
+.seg{display:flex;gap:6px;overflow-x:auto;padding:2px 2px 6px;margin:14px -2px 6px}.seg button{flex:none;min-height:40px;padding:0 14px;border:1px solid var(--rule);border-radius:6px;background:none;cursor:pointer;font-weight:600;font-size:15px}.seg button[aria-pressed=true]{background:var(--act);color:var(--onact);border-color:var(--act)}
+.per{display:grid;grid-template-columns:1fr auto;gap:2px 12px;width:100%;text-align:start;background:none;border:0;border-top:1px solid var(--rule);padding:11px 0;cursor:pointer}
+.per i{font-style:normal;font-size:14px;color:var(--mut)}.per .io{display:flex;gap:14px;font-size:14px}.per.hoy{background:var(--soft);box-shadow:-16px 0 var(--soft),16px 0 var(--soft)}
+.per i::before,.per .io span::before{content:attr(data-l) " "}
+.det{padding:4px 0 12px}.det div{display:flex;justify-content:space-between;gap:12px;font-size:14px;padding:4px 0}
+.cab{display:none}
+@media(min-width:900px){.per,.cab{display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr 1fr;gap:12px}.per i{order:0;text-align:end;font-size:16px}.per .io{display:contents;font-size:16px}.per .io span{text-align:end}.per i::before,.per .io span::before{content:none}.per>b.n{order:5}.per .io span{order:2}.cab{font-size:14px;color:var(--mut);padding:8px 0}.per.hoy{box-shadow:-10px 0 var(--soft),10px 0 var(--soft)}}
+/* pagos */
+.doc{display:grid;grid-template-columns:30px 1fr auto;gap:4px 10px;padding:12px 0;border-top:1px solid var(--rule);align-items:center}
+.doc .q{background:none;border:0;padding:0;text-align:start;cursor:pointer;overflow-wrap:anywhere}.doc .q b{display:block}.doc .fe{grid-column:2;display:flex;gap:8px;align-items:center;font-size:14px;color:var(--mut)}.doc .fe label{display:flex;gap:6px;align-items:center}.doc .fe input{width:150px;height:40px;color:var(--ink)}
+.doc .b{padding:0 12px;min-height:40px;grid-column:3}.tag{display:inline-block;font-size:13px;padding:1px 7px;border-radius:4px;background:var(--soft);color:var(--ink)}.tag.o{background:var(--gold);color:#2a2106}.tag.x{color:var(--red)}
+@media(min-width:900px){.doc{grid-template-columns:30px minmax(0,1fr) 210px 130px 150px}.doc .fe{grid-column:3;grid-row:1}.doc .n{grid-column:4}.doc .b{grid-column:5}}
+#sel{position:fixed;inset:auto 0 calc(59px + env(safe-area-inset-bottom));z-index:6;background:var(--pine);color:#fff;padding:10px 16px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}#sel b{flex:1 1 100%}#sel .b{background:none;color:#fff;border-color:#ffffff80;font-size:15px;padding:0 11px}#sel .b.p{background:var(--gold);color:#2a2106;border-color:var(--gold)}
+@media(min-width:900px){#sel{inset:auto 0 0 210px}#sel b{flex:1}}
+/* banco */
+.cuad{border-block:2px solid var(--ink);margin:14px 0;padding:6px 0}.cuad div{display:flex;justify-content:space-between;gap:12px;padding:6px 0}.cuad .tot{border-top:1px solid var(--rule);font-weight:700}.cuad .fin{font-size:20px;font-weight:700}
+.ban{display:grid;gap:0 48px}@media(min-width:900px){.ban{grid-template-columns:minmax(0,5fr) minmax(0,6fr)}}
+.mv{display:grid;grid-template-columns:30px 1fr auto 44px;gap:10px;align-items:center;border-top:1px solid var(--rule);padding:8px 0;min-height:52px}.mv button{border:0;background:none;height:44px;cursor:pointer;font-size:20px;color:var(--mut)}
+/* importar y ajustes */
+.suelta{display:block;border:2px dashed var(--act);border-radius:10px;padding:34px 16px;text-align:center;cursor:pointer;margin:16px 0}.suelta input{position:absolute;opacity:0;width:1px;height:1px;padding:0}.suelta:focus-within{outline:3px solid var(--gold)}
+.g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 16px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}td.n,td.fx{white-space:nowrap}td,th{padding:7px 8px;border-top:1px solid var(--rule);text-align:start}th{color:var(--mut)}
+.li{display:flex;justify-content:space-between;gap:10px;align-items:center;border-top:1px solid var(--rule);padding:8px 0}
+#login{max-width:360px;margin:12vh auto;padding:0 16px}
+</style></head><body>
+<header id="top"><b>Control Tesorería</b><select id="emp" aria-label="Empresa"></select></header>
+<div id="aviso" hidden></div>
+<nav id="nav" aria-label="Secciones"></nav>
+<main id="v"></main>
+<div id="sel" hidden></div><div id="toast" role="status" hidden></div><dialog id="d"></dialog>
+<script src="config.js"></script><script src="lib/xlsx.core.min.js"></script>
+<script src="app.js"></script>
+</body></html>
